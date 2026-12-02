@@ -5,10 +5,12 @@
   let currentUser = null;
   let supabaseReady = false;
 
-  // Local storage fallback keys
-  const LS_GATES = 'mg_dd_gates_v1';
-  const LS_ACTIONS = 'mg_dd_actions_v1';
-  const LS_NOTES = 'mg_dd_notes_v1';
+  // Multi-tender state
+  let activeTenderSlug = 'nkust-nanzih-epc';
+  let activeQuickDeck = 'M02';
+
+  // Local storage fallback keys (per tender)
+  function lsKey(prefix) { return `${prefix}_${activeTenderSlug}_v2`; }
 
   let gateState = {};
   let actionState = {};
@@ -23,7 +25,7 @@
   let routeGroup = null;
   let taiwanGroup = null;
   let equipmentMarkers = {};
-  let activeMapMode = 'campus';
+  let activeMapMode = 'nkust'; // 'nkust' | 'ncyu' | 'taiwan'
   let activeCatFilter = 'all';
 
   // Load JSON data
@@ -37,6 +39,18 @@
   } catch (err) {
     console.error('載入平台資料失敗:', err);
     return;
+  }
+
+  function getActiveCollabConfig() {
+    if (hubData.tenderCollab && hubData.tenderCollab[activeTenderSlug]) {
+      return hubData.tenderCollab[activeTenderSlug];
+    }
+    return {
+      label: '嘉義大學蘭潭 115Q0803-1',
+      deckUrl: 'decks/ncyu-lantan-pcm-dd.html',
+      gates: hubData.gates || [],
+      actions: hubData.actions || []
+    };
   }
 
   // ==================== 1. KPI & MEETINGS RENDER ====================
@@ -58,8 +72,9 @@
     const list = stage === 'all' ? hubData.meetings : hubData.meetings.filter(m => m.stage === stage);
     grid.innerHTML = list.map(m => {
       const isReady = m.status === 'ready';
+      const isGo = (m.verdict || '').includes('選項 A');
       return `
-        <article class="bg-white rounded-2xl border ${isReady ? 'border-royal/40 shadow-md ring-1 ring-electric/20' : 'border-slate-200 border-dashed'} p-5 flex flex-col justify-between gap-4 transition hover:shadow-lg">
+        <article class="bg-white rounded-2xl border ${isReady ? (isGo ? 'border-emerald-500/50 shadow-md ring-1 ring-emerald-400/25' : 'border-royal/40 shadow-md ring-1 ring-electric/20') : 'border-slate-200 border-dashed'} p-5 flex flex-col justify-between gap-4 transition hover:shadow-lg">
           <div class="space-y-3">
             <div class="flex items-center justify-between gap-2">
               <div class="flex items-center gap-2">
@@ -67,7 +82,7 @@
                 <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700">${m.stage}</span>
                 <span class="text-xs text-slate-400">${m.date}</span>
               </div>
-              <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold ${isReady ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-500'}">${m.verdict}</span>
+              <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold ${isReady ? (isGo ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800') : 'bg-slate-100 text-slate-500'}">${m.verdict}</span>
             </div>
             <div>
               <h3 class="text-lg font-extrabold text-navy leading-snug">${m.title}</h3>
@@ -95,20 +110,44 @@
     }).join('');
   }
 
-  function renderQuickSlides() {
+  function renderQuickSlides(meetingId = activeQuickDeck) {
+    activeQuickDeck = meetingId;
     const el = document.getElementById('m01QuickSlides');
+    const heading = document.getElementById('quickSlidesHeading');
+    const fullLink = document.getElementById('quickSlidesFullLink');
     if (!el) return;
-    const slides = searchIndex.filter(item => item.type === 'slide' && item.meetingId === 'M01');
+
+    const isM02 = meetingId === 'M02';
+    if (heading) {
+      heading.textContent = isM02
+        ? '📑 M02 高科大楠梓統包盡職調查 ── 16 頁麥肯錫章節快速直達'
+        : '📑 M01 嘉義大學蘭潭 PCM 盡職調查 ── 16 頁麥肯錫章節快速直達';
+    }
+    if (fullLink) {
+      fullLink.href = isM02 ? 'decks/nkust-nanzih-epc-dd.html' : 'decks/ncyu-lantan-pcm-dd.html';
+    }
+
+    const slides = searchIndex.filter(item => item.type === 'slide' && item.meetingId === meetingId);
     el.innerHTML = slides.map(s => `
       <a href="${s.url}" class="group p-2.5 rounded-lg border border-slate-200 hover:border-electric hover:bg-sky-50/70 transition flex flex-col gap-1">
         <div class="flex items-center justify-between">
-          <span class="text-[10px] font-black text-royal">SLIDE ${String(s.slideNo).padStart(2, '0')}</span>
+          <span class="text-[10px] font-black ${isM02 ? 'text-emerald-700' : 'text-royal'}">SLIDE ${String(s.slideNo).padStart(2, '0')}</span>
           <span class="text-[10px] text-slate-400">${s.section}</span>
         </div>
         <div class="text-xs font-bold text-navy group-hover:text-royal line-clamp-2 leading-snug">${s.title}</div>
       </a>
     `).join('');
   }
+
+  document.querySelectorAll('.qdeck-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.qdeck-btn').forEach(b => {
+        b.className = 'qdeck-btn px-2.5 py-1 rounded-md text-[11px] font-bold bg-slate-100 text-slate-600 hover:bg-slate-200';
+      });
+      btn.className = 'qdeck-btn px-2.5 py-1 rounded-md text-[11px] font-extrabold bg-navy text-white';
+      renderQuickSlides(btn.dataset.qdeck);
+    });
+  });
 
   // Stage filter clicks
   document.querySelectorAll('.stage-btn').forEach(btn => {
@@ -136,7 +175,7 @@
     if (!q) return [];
     const tokens = q.split(/\s+/).filter(Boolean);
     return searchIndex.filter(item => {
-      const hay = [item.title, item.section, item.archetype, item.snippet, ...(item.keywords || [])].join(' ').toLowerCase();
+      const hay = [item.title, item.section, item.archetype, item.snippet, item.meetingTitle || '', ...(item.keywords || [])].join(' ').toLowerCase();
       return tokens.every(t => hay.includes(t));
     });
   }
@@ -149,13 +188,13 @@
       return 0;
     }
     if (!hits.length) {
-      container.innerHTML = '<div class="col-span-2 text-center py-6 text-xs text-slate-500">查無相符結果，請嘗試不同關鍵字（例如：利益迴避、100 ms、低負載、跨電號）。</div>';
+      container.innerHTML = '<div class="col-span-2 text-center py-6 text-xs text-slate-500">查無相符結果，請嘗試不同關鍵字（例如：選項A、3900萬、原始碼、22.8kV、裕昌、利益迴避、100 ms）。</div>';
       return 0;
     }
     container.innerHTML = hits.map(h => {
       const badge = h.type === 'map'
-        ? '<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-extrabold">🛰 地圖點位</span>'
-        : `<span class="px-2 py-0.5 rounded bg-sky-100 text-royal text-[10px] font-extrabold">${h.meetingId} · 第 ${h.slideNo} 頁</span>`;
+        ? `<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-extrabold">🛰 ${h.meetingId === 'MAP-NKUST' ? '高科大地圖' : '嘉大地圖'}</span>`
+        : `<span class="px-2 py-0.5 rounded ${h.meetingId === 'M02' ? 'bg-emerald-100 text-emerald-800' : 'bg-sky-100 text-royal'} text-[10px] font-extrabold">${h.meetingId} · 第 ${h.slideNo} 頁</span>`;
       return `
         <div class="search-result-card p-3 rounded-xl border border-slate-200 hover:border-electric hover:bg-sky-50/50 cursor-pointer transition bg-white" data-url="${h.url}">
           <div class="flex items-center justify-between gap-2 mb-1">
@@ -173,10 +212,15 @@
         const url = card.dataset.url;
         if (onSelect) onSelect();
         if (url.startsWith('#map-section|')) {
-          const eqId = url.split('|')[1];
+          const parts = url.split('|');
           document.getElementById('map-section').scrollIntoView({ behavior: 'smooth' });
-          switchMapMode('campus');
-          setTimeout(() => focusEquipment(eqId), 350);
+          if (parts.length === 3) {
+            switchMapMode(parts[1]);
+            setTimeout(() => focusEquipment(parts[2], parts[1]), 400);
+          } else {
+            switchMapMode('ncyu');
+            setTimeout(() => focusEquipment(parts[1], 'ncyu'), 400);
+          }
         } else {
           window.location.href = url;
         }
@@ -221,7 +265,7 @@
     searchModal.classList.remove('hidden');
     modalInput.focus();
     if (!modalInput.value) {
-      modalResults.innerHTML = '<div class="p-4 text-xs text-slate-500">提示：輸入關鍵字即可跨簡報頁碼與地圖點位即時檢索（例：<code>利益迴避</code>、<code>低負載</code>、<code>100 ms</code>、<code>跨電號</code>、<code>25分</code>）。</div>';
+      modalResults.innerHTML = '<div class="p-4 text-xs text-slate-500">提示：輸入關鍵字即可跨高科大 M02 與嘉大 M01 簡報頁碼與地圖點位即時檢索（例：<code>選項A</code>、<code>原始碼</code>、<code>22.8kV</code>、<code>裕昌</code>、<code>利益迴避</code>、<code>100 ms</code>）。</div>';
     }
   }
   function closeSearchModal() { searchModal.classList.add('hidden'); }
@@ -241,7 +285,7 @@
     }
   });
 
-  // ==================== 3. LEAFLET INTERACTIVE GIS MAP ====================
+  // ==================== 3. LEAFLET INTERACTIVE GIS MAP (MULTI-CAMPUS) ====================
   const catColors = {
     core: '#F97316',
     shelter: '#1E3A8A',
@@ -250,12 +294,34 @@
     risk: '#DC2626'
   };
 
+  function getCampusConfig(mode) {
+    if (mode === 'nkust') {
+      return {
+        title: '高科大楠梓＋五校區設備點位清單',
+        center: [22.7263, 120.3130],
+        zoom: 17,
+        equipment: hubData.mapData.nkustEquipment || [],
+        routes: hubData.mapData.nkustRoutes || [],
+        deckUrl: 'decks/nkust-nanzih-epc-dd.html'
+      };
+    }
+    return {
+      title: '嘉大蘭潭校區設備與風險點清單',
+      center: [23.4665, 120.4844],
+      zoom: 16,
+      equipment: hubData.mapData.ncyuEquipment || [],
+      routes: hubData.mapData.ncyuRoutes || [],
+      deckUrl: 'decks/ncyu-lantan-pcm-dd.html'
+    };
+  }
+
   function initMap() {
-    map = L.map('microgridMap', { zoomControl: true }).setView([23.4665, 120.4844], 16);
+    const cfg = getCampusConfig('nkust');
+    map = L.map('microgridMap', { zoomControl: true }).setView(cfg.center, cfg.zoom);
 
     satLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
       maxZoom: 19,
-      attribution: 'Tiles &copy; Esri &mdash; National Chiayi University Lantan Campus'
+      attribution: 'Tiles &copy; Esri &mdash; University Microgrid DD Hub'
     });
     osmLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
@@ -267,17 +333,17 @@
     routeGroup = L.layerGroup().addTo(map);
     taiwanGroup = L.layerGroup();
 
-    drawCampusLayer('all');
+    drawCampusLayer('all', 'nkust');
     drawTaiwanLayer();
   }
 
-  function drawCampusLayer(category) {
+  function drawCampusLayer(category, mode = activeMapMode) {
+    const cfg = getCampusConfig(mode);
     campusMarkerGroup.clearLayers();
     routeGroup.clearLayers();
     equipmentMarkers = {};
 
-    // Draw high-voltage & island routes
-    hubData.mapData.ncyuRoutes.forEach(r => {
+    cfg.routes.forEach(r => {
       const poly = L.polyline(r.coords, {
         color: r.color,
         weight: r.weight,
@@ -288,8 +354,8 @@
     });
 
     const list = category === 'all'
-      ? hubData.mapData.ncyuEquipment
-      : hubData.mapData.ncyuEquipment.filter(e => e.category === category);
+      ? cfg.equipment
+      : cfg.equipment.filter(e => e.category === category);
 
     list.forEach(eq => {
       const bg = catColors[eq.category] || '#051C2C';
@@ -315,7 +381,7 @@
             </div>
             <div style="display:flex;justify-content:space-between;align-items:center;">
               <span style="font-size:10px;color:#64748B;">座標：${eq.lat.toFixed(5)}, ${eq.lng.toFixed(5)}</span>
-              <a href="decks/ncyu-lantan-pcm-dd.html#slide-${eq.slide}" style="background:#051C2C;color:#38BDF8;padding:4px 9px;border-radius:5px;text-decoration:none;font-weight:700;font-size:11px;">詳見簡報第 ${eq.slide} 頁 →</a>
+              <a href="${cfg.deckUrl}#slide-${eq.slide}" style="background:#051C2C;color:#38BDF8;padding:4px 9px;border-radius:5px;text-decoration:none;font-weight:700;font-size:11px;">詳見簡報第 ${eq.slide} 頁 →</a>
             </div>
           </div>
         </div>
@@ -326,20 +392,28 @@
       equipmentMarkers[eq.id] = marker;
     });
 
-    renderMapSidebar(list, 'campus');
+    renderMapSidebar(list, mode);
   }
 
   function drawTaiwanLayer() {
     taiwanGroup.clearLayers();
     hubData.mapData.campuses.forEach(c => {
       const isAct = c.status === 'active';
-      const bg = isAct ? '#DC2626' : '#475569';
+      const isNk = c.id === 'nkust';
+      const bg = isNk ? '#059669' : (isAct ? '#DC2626' : '#475569');
+      const shortLabel = isNk ? '高科' : (c.id === 'ncyu' ? '嘉大' : '校');
       const icon = L.divIcon({
         className: '',
-        html: `<div class="custom-pin" style="background:${bg};width:${isAct ? 38 : 28}px;height:${isAct ? 38 : 28}px;font-size:${isAct ? 12 : 10}px;">${isAct ? '嘉大' : '校'}</div>`,
+        html: `<div class="custom-pin" style="background:${bg};width:${isAct ? 38 : 28}px;height:${isAct ? 38 : 28}px;font-size:${isAct ? 12 : 10}px;">${shortLabel}</div>`,
         iconSize: [isAct ? 38 : 28, isAct ? 38 : 28],
         iconAnchor: [isAct ? 19 : 14, isAct ? 19 : 14]
       });
+
+      const zoomBtn = isNk
+        ? `<button onclick="window.__focusCampus('nkust')" style="width:100%;background:#10B981;color:#fff;border:none;padding:6px;border-radius:6px;font-weight:800;font-size:11.5px;cursor:pointer;">🛰 縮放檢視高科大楠梓＋五校 11 處詳圖</button>`
+        : (c.id === 'ncyu'
+          ? `<button onclick="window.__focusCampus('ncyu')" style="width:100%;background:#00A9F4;color:#051C2C;border:none;padding:6px;border-radius:6px;font-weight:800;font-size:11.5px;cursor:pointer;">🛰 縮放檢視嘉大蘭潭 13 處設備詳圖</button>`
+          : '');
 
       const popup = `
         <div style="font-family:'Noto Sans TC',sans-serif;">
@@ -351,7 +425,7 @@
             <div><strong>計畫：</strong>${c.program}</div>
             <div style="margin:4px 0;"><strong>預算規模：</strong>${c.budget}</div>
             <div style="color:#475569;margin-bottom:8px;">${c.detail}</div>
-            ${isAct ? `<button onclick="window.__focusNcyuCampus()" style="width:100%;background:#00A9F4;color:#051C2C;border:none;padding:6px;border-radius:6px;font-weight:800;font-size:11.5px;cursor:pointer;">🛰 縮放檢視蘭潭校區 13 處設備詳圖</button>` : ''}
+            ${zoomBtn}
           </div>
         </div>
       `;
@@ -364,8 +438,9 @@
     const titleEl = document.getElementById('mapListTitle');
     if (!listEl) return;
 
-    if (mode === 'campus') {
-      titleEl.textContent = `蘭潭校區設備與風險點清單（${items.length} 處）`;
+    if (mode !== 'taiwan') {
+      const cfg = getCampusConfig(mode);
+      titleEl.textContent = `${cfg.title}（${items.length} 處）`;
       listEl.innerHTML = items.map(eq => {
         const bg = catColors[eq.category] || '#051C2C';
         return `
@@ -379,13 +454,13 @@
         `;
       }).join('');
       listEl.querySelectorAll('[data-eq-id]').forEach(btn => {
-        btn.addEventListener('click', () => focusEquipment(btn.dataset.eqId));
+        btn.addEventListener('click', () => focusEquipment(btn.dataset.eqId, mode));
       });
     } else {
       titleEl.textContent = `全台大學微電網標案雷達（${items.length} 校）`;
       listEl.innerHTML = items.map(c => `
         <button class="w-full text-left p-3 hover:bg-sky-50/70 transition flex items-start gap-2.5" data-campus-lat="${c.lat}" data-campus-lng="${c.lng}" data-campus-id="${c.id}">
-          <span class="shrink-0 px-2 py-0.5 rounded text-[10px] font-black text-white mt-0.5 ${c.status === 'active' ? 'bg-red-600' : 'bg-slate-500'}">${c.status === 'active' ? '已盡調' : '追蹤中'}</span>
+          <span class="shrink-0 px-2 py-0.5 rounded text-[10px] font-black text-white mt-0.5 ${c.id === 'nkust' ? 'bg-emerald-600' : (c.status === 'active' ? 'bg-red-600' : 'bg-slate-500')}">${c.status === 'active' ? '已盡調' : '追蹤中'}</span>
           <div class="min-w-0 flex-1">
             <div class="text-xs font-extrabold text-navy">${c.name}</div>
             <div class="text-[11px] text-slate-500 mt-0.5">${c.budget}</div>
@@ -400,45 +475,54 @@
     }
   }
 
-  function focusEquipment(eqId) {
-    const eq = hubData.mapData.ncyuEquipment.find(e => e.id === eqId);
+  function focusEquipment(eqId, mode = activeMapMode) {
+    const cfg = getCampusConfig(mode);
+    const eq = cfg.equipment.find(e => e.id === eqId);
     if (!eq || !map) return;
     if (activeCatFilter !== 'all' && activeCatFilter !== eq.category) {
       activeCatFilter = 'all';
-      drawCampusLayer('all');
+      drawCampusLayer('all', mode);
     }
-    map.flyTo([eq.lat, eq.lng], 18, { duration: 0.65 });
+    const targetZoom = eq.id.startsWith('nk_') && ['nk_jiangong', 'nk_yanchao', 'nk_first', 'nk_cijin'].includes(eq.id) ? 15 : 18;
+    map.flyTo([eq.lat, eq.lng], targetZoom, { duration: 0.65 });
     setTimeout(() => { equipmentMarkers[eqId]?.openPopup(); }, 500);
   }
 
   function switchMapMode(mode) {
     activeMapMode = mode;
+    const btnNk = document.getElementById('btnViewNkust');
     const btnC = document.getElementById('btnViewCampus');
     const btnT = document.getElementById('btnViewTaiwan');
     const catBar = document.getElementById('mapCategoryFilters');
-    if (mode === 'campus') {
-      btnC.className = 'px-3.5 py-2 rounded-lg text-xs font-extrabold bg-navy text-white shadow-sm';
-      btnT.className = 'px-3.5 py-2 rounded-lg text-xs font-extrabold bg-white border border-slate-300 text-slate-700 hover:bg-slate-100';
-      catBar.classList.remove('hidden');
-      map.removeLayer(taiwanGroup);
-      campusMarkerGroup.addTo(map);
-      routeGroup.addTo(map);
-      map.flyTo([23.4665, 120.4844], 16, { duration: 0.65 });
-      drawCampusLayer(activeCatFilter);
-    } else {
-      btnT.className = 'px-3.5 py-2 rounded-lg text-xs font-extrabold bg-navy text-white shadow-sm';
-      btnC.className = 'px-3.5 py-2 rounded-lg text-xs font-extrabold bg-white border border-slate-300 text-slate-700 hover:bg-slate-100';
+    const inactiveCls = 'px-3.5 py-2 rounded-lg text-xs font-extrabold bg-white border border-slate-300 text-slate-700 hover:bg-slate-100';
+    const activeCls = 'px-3.5 py-2 rounded-lg text-xs font-extrabold bg-navy text-white shadow-sm';
+
+    if (btnNk) btnNk.className = mode === 'nkust' ? activeCls : inactiveCls;
+    if (btnC) btnC.className = mode === 'ncyu' ? activeCls : inactiveCls;
+    if (btnT) btnT.className = mode === 'taiwan' ? activeCls : inactiveCls;
+
+    if (mode === 'taiwan') {
       catBar.classList.add('hidden');
       map.removeLayer(campusMarkerGroup);
       map.removeLayer(routeGroup);
       taiwanGroup.addTo(map);
-      map.flyTo([23.75, 120.75], 8, { duration: 0.65 });
+      map.flyTo([23.60, 120.65], 8, { duration: 0.65 });
       renderMapSidebar(hubData.mapData.campuses, 'taiwan');
+    } else {
+      const cfg = getCampusConfig(mode);
+      catBar.classList.remove('hidden');
+      map.removeLayer(taiwanGroup);
+      campusMarkerGroup.addTo(map);
+      routeGroup.addTo(map);
+      map.flyTo(cfg.center, cfg.zoom, { duration: 0.65 });
+      drawCampusLayer(activeCatFilter, mode);
     }
   }
-  window.__focusNcyuCampus = () => switchMapMode('campus');
+  window.__focusCampus = (mode) => switchMapMode(mode);
+  window.__focusNcyuCampus = () => switchMapMode('ncyu');
 
-  document.getElementById('btnViewCampus')?.addEventListener('click', () => switchMapMode('campus'));
+  document.getElementById('btnViewNkust')?.addEventListener('click', () => switchMapMode('nkust'));
+  document.getElementById('btnViewCampus')?.addEventListener('click', () => switchMapMode('ncyu'));
   document.getElementById('btnViewTaiwan')?.addEventListener('click', () => switchMapMode('taiwan'));
   document.getElementById('btnToggleBasemap')?.addEventListener('click', () => {
     usingSat = !usingSat;
@@ -452,21 +536,21 @@
         b.className = 'map-cat-btn px-3 py-1 rounded-full text-xs font-bold bg-white border border-slate-300 text-slate-700';
       });
       btn.className = 'map-cat-btn px-3 py-1 rounded-full text-xs font-bold bg-navy text-white';
-      drawCampusLayer(activeCatFilter);
+      if (activeMapMode !== 'taiwan') drawCampusLayer(activeCatFilter, activeMapMode);
     });
   });
 
-  // ==================== 4. SUPABASE + TEAM COLLABORATION ====================
+  // ==================== 4. SUPABASE + TEAM COLLABORATION (MULTI-TENDER) ====================
   function loadLocalState() {
-    try { gateState = JSON.parse(localStorage.getItem(LS_GATES) || '{}'); } catch { gateState = {}; }
-    try { actionState = JSON.parse(localStorage.getItem(LS_ACTIONS) || '{}'); } catch { actionState = {}; }
-    try { notesState = JSON.parse(localStorage.getItem(LS_NOTES) || '[]'); } catch { notesState = []; }
+    try { gateState = JSON.parse(localStorage.getItem(lsKey('mg_dd_gates')) || '{}'); } catch { gateState = {}; }
+    try { actionState = JSON.parse(localStorage.getItem(lsKey('mg_dd_actions')) || '{}'); } catch { actionState = {}; }
+    try { notesState = JSON.parse(localStorage.getItem(lsKey('mg_dd_notes')) || '[]'); } catch { notesState = []; }
   }
 
   function saveLocalState() {
-    localStorage.setItem(LS_GATES, JSON.stringify(gateState));
-    localStorage.setItem(LS_ACTIONS, JSON.stringify(actionState));
-    localStorage.setItem(LS_NOTES, JSON.stringify(notesState));
+    localStorage.setItem(lsKey('mg_dd_gates'), JSON.stringify(gateState));
+    localStorage.setItem(lsKey('mg_dd_actions'), JSON.stringify(actionState));
+    localStorage.setItem(lsKey('mg_dd_notes'), JSON.stringify(notesState));
   }
 
   async function initSupabase() {
@@ -514,14 +598,15 @@
     if (!sbClient || !currentUser) return;
     try {
       const [gRes, aRes, nRes] = await Promise.all([
-        sbClient.from('mg_gate_decisions').select('*').eq('tender_slug', 'ncyu-lantan-pcm'),
-        sbClient.from('mg_action_items').select('*').eq('tender_slug', 'ncyu-lantan-pcm'),
-        sbClient.from('mg_team_notes').select('*').eq('tender_slug', 'ncyu-lantan-pcm').order('created_at', { ascending: false })
+        sbClient.from('mg_gate_decisions').select('*').eq('tender_slug', activeTenderSlug),
+        sbClient.from('mg_action_items').select('*').eq('tender_slug', activeTenderSlug),
+        sbClient.from('mg_team_notes').select('*').eq('tender_slug', activeTenderSlug).order('created_at', { ascending: false })
       ]);
 
       if (gRes.error || aRes.error || nRes.error) {
         supabaseReady = false;
         pill.innerHTML = '<span class="w-2 h-2 rounded-full bg-amber-500"></span><span>已登入，但資料表尚未建立（請執行 supabase/schema.sql，目前降級本機暫存）</span>';
+        loadLocalState();
         renderCollabAll();
         return;
       }
@@ -537,13 +622,25 @@
       renderCollabAll();
     } catch (e) {
       supabaseReady = false;
+      loadLocalState();
       renderCollabAll();
     }
   }
 
+  document.getElementById('collabTenderSelect')?.addEventListener('change', async e => {
+    activeTenderSlug = e.target.value;
+    if (supabaseReady && sbClient && currentUser) {
+      await pullFromSupabase();
+    } else {
+      loadLocalState();
+      renderCollabAll();
+    }
+  });
+
   function renderGates() {
     const el = document.getElementById('gatesGrid');
     if (!el) return;
+    const cfg = getActiveCollabConfig();
     const statusStyles = {
       pending: 'border-slate-300 bg-slate-50',
       go: 'border-emerald-400 bg-emerald-50/40',
@@ -551,7 +648,7 @@
       nogo: 'border-red-400 bg-red-50/40'
     };
 
-    el.innerHTML = hubData.gates.map(g => {
+    el.innerHTML = cfg.gates.map(g => {
       const st = gateState[g.key] || { status: g.defaultStatus, owner_name: '', evidence_note: '' };
       return `
         <div class="rounded-xl border-2 p-4 flex flex-col justify-between gap-3 ${statusStyles[st.status] || statusStyles.pending}">
@@ -587,7 +684,7 @@
       btn.addEventListener('click', async () => {
         const key = btn.dataset.saveGate;
         const payload = {
-          tender_slug: 'ncyu-lantan-pcm',
+          tender_slug: activeTenderSlug,
           gate_key: key,
           status: el.querySelector(`[data-gate-status="${key}"]`).value,
           owner_name: el.querySelector(`[data-gate-owner="${key}"]`).value.trim(),
@@ -607,15 +704,24 @@
   function renderActions() {
     const el = document.getElementById('actionsList');
     if (!el) return;
+    const cfg = getActiveCollabConfig();
+    const titleEl = document.getElementById('actionProgressTitle');
+    if (titleEl) titleEl.textContent = `${cfg.label} 備標整備進度`;
+
     let doneCount = 0;
-    hubData.actions.forEach(a => { if (actionState[a.key]?.completed) doneCount++; });
-    const pct = Math.round((doneCount / hubData.actions.length) * 100);
-    document.getElementById('actionProgressChip').textContent = `${doneCount}/${hubData.actions.length}`;
-    document.getElementById('actionProgressPct').textContent = `${pct}% (${doneCount}/${hubData.actions.length})`;
+    cfg.actions.forEach(a => {
+      const st = actionState[a.key];
+      const isDone = st !== undefined ? !!st.completed : !!a.defaultCompleted;
+      if (isDone) doneCount++;
+    });
+    const pct = cfg.actions.length ? Math.round((doneCount / cfg.actions.length) * 100) : 0;
+    document.getElementById('actionProgressChip').textContent = `${doneCount}/${cfg.actions.length}`;
+    document.getElementById('actionProgressPct').textContent = `${pct}% (${doneCount}/${cfg.actions.length})`;
     document.getElementById('actionProgressBar').style.width = `${pct}%`;
 
-    el.innerHTML = hubData.actions.map(a => {
-      const st = actionState[a.key] || { completed: false, assignee: '' };
+    el.innerHTML = cfg.actions.map(a => {
+      const saved = actionState[a.key];
+      const st = saved !== undefined ? saved : { completed: !!a.defaultCompleted, assignee: '' };
       const pColor = a.priority === 'P0' ? 'bg-red-100 text-red-700' : a.priority === 'P1' ? 'bg-amber-100 text-amber-800' : 'bg-sky-100 text-royal';
       return `
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 rounded-xl border ${st.completed ? 'bg-emerald-50/50 border-emerald-200' : 'bg-white border-slate-200'}">
@@ -631,7 +737,7 @@
           </label>
           <div class="flex items-center gap-2 shrink-0 pl-7 sm:pl-0">
             <input type="text" data-act-owner="${a.key}" value="${(st.assignee || '').replace(/"/g, '&quot;')}" placeholder="負責人" class="w-24 px-2 py-1 rounded border border-slate-300 text-xs bg-white">
-            <a href="decks/ncyu-lantan-pcm-dd.html#slide-${a.slide}" class="px-2.5 py-1 rounded bg-slate-100 hover:bg-navy hover:text-white text-slate-700 text-[11px] font-bold transition">第 ${a.slide} 頁</a>
+            <a href="${cfg.deckUrl}#slide-${a.slide}" class="px-2.5 py-1 rounded bg-slate-100 hover:bg-navy hover:text-white text-slate-700 text-[11px] font-bold transition">第 ${a.slide} 頁</a>
           </div>
         </div>
       `;
@@ -640,7 +746,7 @@
     async function persistAction(key) {
       const completed = el.querySelector(`[data-act-check="${key}"]`).checked;
       const assignee = el.querySelector(`[data-act-owner="${key}"]`).value.trim();
-      const payload = { tender_slug: 'ncyu-lantan-pcm', action_key: key, completed, assignee, updated_by: currentUser?.id || null };
+      const payload = { tender_slug: activeTenderSlug, action_key: key, completed, assignee, updated_by: currentUser?.id || null };
       actionState[key] = payload;
       saveLocalState();
       if (supabaseReady && sbClient && currentUser) {
@@ -657,6 +763,7 @@
     const el = document.getElementById('notesList');
     const cnt = document.getElementById('notesCount');
     if (!el) return;
+    const cfg = getActiveCollabConfig();
     cnt.textContent = `${notesState.length} 筆紀錄`;
     if (!notesState.length) {
       el.innerHTML = '<div class="p-6 text-center text-xs text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-300">尚無團隊紀錄。可在左側新增釋疑草稿、現勘照片備忘或競爭對手追蹤情報。</div>';
@@ -667,7 +774,7 @@
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-2">
             <span class="px-2 py-0.5 rounded bg-navy text-sky-300 text-[10px] font-bold">${n.category}</span>
-            ${n.slide_no ? `<a href="decks/ncyu-lantan-pcm-dd.html#slide-${n.slide_no}" class="text-[11px] font-bold text-royal hover:underline">關聯第 ${n.slide_no} 頁</a>` : ''}
+            ${n.slide_no ? `<a href="${cfg.deckUrl}#slide-${n.slide_no}" class="text-[11px] font-bold text-royal hover:underline">關聯第 ${n.slide_no} 頁</a>` : ''}
             <span class="text-[11px] text-slate-400">${n.author_name || '團隊成員'} · ${(n.created_at || '').slice(0, 10)}</span>
           </div>
           <button data-del-note="${n.id || idx}" class="text-[11px] text-slate-400 hover:text-red-600 font-bold">刪除</button>
@@ -713,7 +820,7 @@
       await sbClient.from('mg_team_notes').insert([{
         user_id: currentUser.id,
         author_name: currentUser.email.split('@')[0],
-        tender_slug: 'ncyu-lantan-pcm',
+        tender_slug: activeTenderSlug,
         category, slide_no, title, content, is_shared
       }]);
       await pullFromSupabase();
@@ -793,7 +900,7 @@
   // Boot all modules
   renderKPIs();
   renderMeetings('all');
-  renderQuickSlides();
+  renderQuickSlides('M02');
   initMap();
   await initSupabase();
   renderCollabAll();
